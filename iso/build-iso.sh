@@ -32,6 +32,9 @@ rm -rf "${WORK_DIR}"
 mkdir -p "${CHROOT}" "${ISO_DIR}/live" "${ISO_DIR}/boot/grub" "$(dirname "${OUT_ISO}")"
 
 echo "=== [1/7] Bootstrapping Debian ${DEBIAN_SUITE} (amd64 minbase) ==="
+if [[ ! -e "/usr/share/debootstrap/scripts/${DEBIAN_SUITE}" && -e "/usr/share/debootstrap/scripts/sid" ]]; then
+  ln -s sid "/usr/share/debootstrap/scripts/${DEBIAN_SUITE}"
+fi
 debootstrap --arch=amd64 --variant=minbase "${DEBIAN_SUITE}" "${CHROOT}" "${DEBIAN_MIRROR}"
 
 cleanup() {
@@ -76,7 +79,7 @@ chroot "${CHROOT}" /bin/bash -c "
     ufw \
     iproute2 \
     iputils-ping \
-    isc-dhcp-client \
+    dhcpcd-base \
     nano \
     less \
     sudo \
@@ -138,6 +141,17 @@ install -m 0644 "${REPO_ROOT}/config/apps/files/.env.example" "${CHROOT}/srv/app
 
 install -d -m 0700 "${CHROOT}/etc/rustic"
 install -m 0600 "${REPO_ROOT}/config/rustic/rustic.toml.example" "${CHROOT}/etc/rustic/rustic.toml.example"
+
+# Enable DHCP on wired Ethernet interfaces via systemd-networkd
+install -d -m 0755 "${CHROOT}/etc/systemd/network"
+cat > "${CHROOT}/etc/systemd/network/20-wired.network" <<'EOF'
+[Match]
+Name=en* eth*
+
+[Network]
+DHCP=yes
+EOF
+chroot "${CHROOT}" systemctl enable systemd-networkd || true
 
 # Configure zram-tools
 if [[ -f "${CHROOT}/etc/default/zramswap" ]]; then
