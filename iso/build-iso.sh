@@ -199,7 +199,7 @@ cp "${CHROOT}/boot"/vmlinuz-* "${ISO_DIR}/live/vmlinuz"
 cp "${CHROOT}/boot"/initrd.img-* "${ISO_DIR}/live/initrd.img"
 
 mksquashfs "${CHROOT}" "${ISO_DIR}/live/filesystem.squashfs" \
-  -comp xz -b 1M -noappend -e boot
+  -comp xz -b 1M -noappend
 
 install -m 0644 "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_DIR}/boot/grub/grub.cfg"
 grub-mkrescue -o "${OUT_ISO}" "${ISO_DIR}" -- -volid "RUST_OS"
