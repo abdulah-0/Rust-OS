@@ -1,0 +1,12 @@
+{
+  "runtimes": {
+    "youki": {
+      "path": "/usr/local/bin/youki"
+    }
+  },
+  "log-driver": "local",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}

@@ -1,0 +1,26 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Secrets & environment files
+.env
+*.env
+!.env.example
+**/*.env
+!**/*.env.example
+config/rustic/rustic.toml
+*.key
+*.pem
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Temporary / test artifacts
+/tmp/
+*.log

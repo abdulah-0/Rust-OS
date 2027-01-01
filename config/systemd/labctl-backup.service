@@ -1,0 +1,10 @@
+[Unit]
+Description=Home lab backup via labctl and rustic
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/labctl backup run
+Nice=15
+IOSchedulingClass=idle

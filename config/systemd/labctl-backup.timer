@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily home lab backup timer
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

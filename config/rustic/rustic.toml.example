@@ -1,0 +1,20 @@
+# Copy to /etc/rustic/rustic.toml and run: chmod 600 /etc/rustic/rustic.toml
+# Never commit /etc/rustic/rustic.toml with real passwords.
+
+[repository]
+# Example: external USB drive mounted at /mnt/backup/homelab-repo
+# Or SFTP/REST remote: "sftp:user@backup-host:/backups/homelab"
+repository = "/mnt/backup/homelab-repo"
+password = "CHANGE_ME_BACKUP_ENCRYPTION_PASSWORD"
+
+[backup]
+exclude-if-present = [".nobackup"]
+
+[[backup.snapshots]]
+sources = ["/srv/files", "/srv/apps"]
+
+[forget]
+keep-daily = 7
+keep-weekly = 4
+keep-monthly = 6
+prune = true
