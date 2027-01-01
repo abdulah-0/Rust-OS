@@ -23,4 +23,5 @@ Thumbs.db
 
 # Temporary / test artifacts
 /tmp/
+/dist/
 *.log

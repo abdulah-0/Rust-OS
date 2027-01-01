@@ -65,7 +65,11 @@ Older netbooks and low-spec machines (1 GB RAM, legacy BIOS, slow Atom CPUs) are
 │   └── systemd/
 │       ├── labctl-backup.service      # Oneshot backup unit
 │       └── labctl-backup.timer        # Daily randomized backup timer
-└── scripts/                           # Idempotent setup & verification scripts
+├── iso/
+│   ├── build-iso.sh                   # Builds bootable rust-os-amd64.iso
+│   ├── grub/grub.cfg                  # GRUB boot menu
+│   └── installer/rust-os-install      # MBR/Legacy BIOS disk installer
+└── scripts/                           # Standalone phase setup & verify scripts
     ├── phase0-hardware-check.sh
     ├── phase1-base-setup.sh / phase1-verify.sh
     ├── phase2-rust-tools.sh / phase2-verify.sh
@@ -76,7 +80,34 @@ Older netbooks and low-spec machines (1 GB RAM, legacy BIOS, slow Atom CPUs) are
 
 ---
 
-## Quick Start Guide
+## Option 1: Install Directly via `rust-os-amd64.iso` (Recommended)
+
+`rust-os-amd64.iso` is a lightweight bootable image built from minimal Debian 13 (`trixie` `amd64`) with **Linux kernel, `systemd`, `rust-coreutils`, `sudo-rs`, Docker Engine, Docker Compose, `youki`, `dufs`, `rustic`, and `labctl`** already baked in.
+
+### 1. Get or Build the ISO
+- **From GitHub Releases / Actions:** Download `rust-os-amd64.iso` from the **Releases** page (or run the **Build Rust-OS ISO** workflow in the **Actions** tab).
+- **Or build locally on Debian/Ubuntu:**
+  ```bash
+  rustup target add x86_64-unknown-linux-musl
+  cargo build --release --target x86_64-unknown-linux-musl -p labctl
+  sudo apt-get install -y debootstrap squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin mtools curl
+  sudo bash iso/build-iso.sh
+  # Output: dist/rust-os-amd64.iso
+  ```
+
+### 2. Flash to USB & Install on the Samsung N150 Plus
+1. Flash `rust-os-amd64.iso` to a USB stick (e.g., with Rufus in **MBR / Legacy BIOS** mode or `dd`).
+2. Plug in an **Ethernet cable** and boot the N150 Plus from USB.
+3. At the live prompt, run the built-in disk installer:
+   ```bash
+   rust-os-install
+   ```
+   It partitions `/dev/sda` (MBR + `ext4` for Legacy BIOS), extracts the pre-built Rust-OS rootfs, creates a 2 GB `/swapfile` (alongside `zram`), sets your username/password/SSH key, installs GRUB, and enables `ssh`, `docker`, `zramswap`, `unattended-upgrades`, and `labctl-backup.timer`.
+4. Reboot, remove the USB stick, and manage your server with `labctl status`, `labctl app up files`, and `labctl doctor`.
+
+---
+
+## Option 2: Manual Phase-by-Phase Setup (From Stock Debian 13)
 
 > **Important:** Test scripts in a **1 GB RAM Debian 13 VM** before running on physical hardware. Never commit real `.env` files or `/etc/rustic/rustic.toml` secrets.
 

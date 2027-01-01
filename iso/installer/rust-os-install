@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Rust-OS Interactive Disk Installer (MBR / Legacy BIOS for Samsung N150 Plus)
+# Copies the live squashfs rootfs onto the target disk, configures user/SSH/swap,
+# and installs GRUB so the laptop boots directly into Rust-OS.
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Run as root: sudo rust-os-install" >&2
+  exit 1
+fi
+
+SQUASHFS="/run/live/medium/live/filesystem.squashfs"
+if [[ ! -f "${SQUASHFS}" ]]; then
+  # Fallback mount path used by some live-boot versions
+  SQUASHFS="$(find /lib/live /run/live -name 'filesystem.squashfs' 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -z "${SQUASHFS}" || ! -f "${SQUASHFS}" ]]; then
+  echo "ERROR: Could not locate live filesystem.squashfs" >&2
+  exit 1
+fi
+
+echo "============================================"
+echo "   Rust-OS Installer (Debian 13 + Rust)     "
+echo "============================================"
+echo ""
+lsblk -d -o NAME,SIZE,MODEL,TRAN
+echo ""
+read -r -p "Target disk to ERASE and install to (e.g. /dev/sda): " DISK
+if [[ ! -b "${DISK}" ]]; then
+  echo "ERROR: ${DISK} is not a block device." >&2
+  exit 1
+fi
+
+read -r -p "Hostname [rust-os]: " HOSTNAME_IN
+HOSTNAME_IN="${HOSTNAME_IN:-rust-os}"
+
+read -r -p "Admin username [lab]: " USERNAME_IN
+USERNAME_IN="${USERNAME_IN:-lab}"
+
+read -r -s -p "Password for ${USERNAME_IN}: " USER_PASS
+echo ""
+if [[ -z "${USER_PASS}" ]]; then
+  echo "ERROR: Password cannot be empty." >&2
+  exit 1
+fi
+
+read -r -p "Optional SSH public key (paste line or leave blank): " SSH_PUBKEY
+
+echo ""
+echo "WARNING: All data on ${DISK} will be ERASED!"
+read -r -p "Type YES to continue: " CONFIRM
+if [[ "${CONFIRM}" != "YES" ]]; then
+  echo "Aborted."
+  exit 1
+fi
+
+# 1. Partition disk with MBR (msdos) for Legacy BIOS compatibility
+echo "[1/6] Partitioning ${DISK} (MBR / ext4)..."
+parted -s "${DISK}" mklabel msdos
+parted -s "${DISK}" mkpart primary ext4 1MiB 100%
+parted -s "${DISK}" set 1 boot on
+
+if [[ "${DISK}" == *"nvme"* || "${DISK}" == *"mmcblk"* ]]; then
+  PART="${DISK}p1"
+else
+  PART="${DISK}1"
+fi
+
+partprobe "${DISK}" || true
+sleep 2
+
+mkfs.ext4 -F -L rust-os "${PART}"
+
+# 2. Mount and extract rootfs
+echo "[2/6] Installing Rust-OS root filesystem..."
+TARGET="/mnt/rust-os-target"
+mkdir -p "${TARGET}"
+mount "${PART}" "${TARGET}"
+trap 'umount -R "${TARGET}" 2>/dev/null || true' EXIT
+
+unsquashfs -f -d "${TARGET}" "${SQUASHFS}"
+
+# Remove live-boot specific initramfs/installer artifacts from installed system
+rm -f "${TARGET}/usr/local/sbin/rust-os-install" || true
+
+# 3. Create 2 GB disk swapfile (alongside zram)
+echo "[3/6] Creating 2G swapfile..."
+fallocate -l 2G "${TARGET}/swapfile" || dd if=/dev/zero of="${TARGET}/swapfile" bs=1M count=2048 status=progress
+chmod 600 "${TARGET}/swapfile"
+mkswap "${TARGET}/swapfile"
+
+# 4. Write fstab and hostname
+echo "[4/6] Configuring fstab, hostname, and user..."
+UUID="$(blkid -s UUID -o value "${PART}")"
+cat > "${TARGET}/etc/fstab" <<EOF
+UUID=${UUID}  /          ext4  errors=remount-ro  0  1
+/swapfile     none       swap  sw                 0  0
+EOF
+
+echo "${HOSTNAME_IN}" > "${TARGET}/etc/hostname"
+cat > "${TARGET}/etc/hosts" <<EOF
+127.0.0.1 localhost
+127.0.1.1 ${HOSTNAME_IN}
+EOF
+
+# Create user in chroot with docker + sudo groups and rust-coreutils PATH
+mount --bind /dev "${TARGET}/dev"
+mount --bind /dev/pts "${TARGET}/dev/pts"
+mount --bind /proc "${TARGET}/proc"
+mount --bind /sys "${TARGET}/sys"
+
+chroot "${TARGET}" /bin/bash -c "
+  set -e
+  if ! id '${USERNAME_IN}' >/dev/null 2>&1; then
+    useradd -m -s /bin/bash -G sudo,docker '${USERNAME_IN}'
+  fi
+  echo '${USERNAME_IN}:${USER_PASS}' | chpasswd
+  passwd -l root
+"
+
+USER_HOME="${TARGET}/home/${USERNAME_IN}"
+if [[ -n "${SSH_PUBKEY}" ]]; then
+  install -d -m 0700 "${USER_HOME}/.ssh"
+  echo "${SSH_PUBKEY}" > "${USER_HOME}/.ssh/authorized_keys"
+  chmod 0600 "${USER_HOME}/.ssh/authorized_keys"
+  chown -R 1000:1000 "${USER_HOME}/.ssh"
+fi
+
+# Add rust-coreutils to user's PATH only (leaving GNU coreutils for system scripts)
+UUTILS_BIN="$(chroot "${TARGET}" bash -c "dpkg -L rust-coreutils 2>/dev/null | grep -E '/bin$' | head -n 1 || true")"
+if [[ -n "${UUTILS_BIN}" ]]; then
+  cat >> "${USER_HOME}/.bashrc" <<EOF
+
+# Rust-OS: rust-coreutils in interactive user PATH
+if [ -d "${UUTILS_BIN}" ]; then
+  export PATH="${UUTILS_BIN}:\$PATH"
+fi
+EOF
+  chown 1000:1000 "${USER_HOME}/.bashrc"
+fi
+
+# 5. Install GRUB bootloader (Legacy BIOS MBR) and update initramfs
+echo "[5/6] Installing GRUB bootloader on ${DISK}..."
+chroot "${TARGET}" /bin/bash -c "
+  set -e
+  update-initramfs -u
+  grub-install --target=i386-pc --recheck '${DISK}'
+  update-grub
+"
+
+# 6. Enable services
+echo "[6/6] Enabling services..."
+chroot "${TARGET}" /bin/bash -c "
+  systemctl enable ssh docker zramswap unattended-upgrades labctl-backup.timer || true
+"
+
+echo ""
+echo "============================================"
+echo " Installation complete! Remove the USB and  "
+echo " reboot into Rust-OS.                       "
+echo "============================================"
