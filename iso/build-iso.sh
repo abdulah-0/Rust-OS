@@ -64,7 +64,9 @@ chroot "${CHROOT}" /bin/bash -c "
     linux-image-amd64 \
     live-boot \
     systemd-sysv \
+    grub-pc \
     grub-pc-bin \
+    grub2-common \
     grub-common \
     parted \
     e2fsprogs \
